@@ -18,6 +18,7 @@ Usage (from the repo root):
     python scripts/seed_grid_figure.py 456 789
 Writes plus_last_even_fewer_tokens_seed_<N>/plots/seed_<N>_grid.png (+ .pdf)
 """
+import argparse
 import pickle
 import sys
 from pathlib import Path
@@ -53,14 +54,24 @@ DPI = 300
 # =============================================================================================
 # model
 # =============================================================================================
-def load_seed_model(seed: int):
-    ckpt = ROOT / f"plus_last_even_fewer_tokens_seed_{seed}" / "checkpoints"
+def resolve_seed_prefix(seed: int, prefix: str | None = None) -> str:
+    if prefix is not None:
+        return prefix
+    for candidate in ("plus_last_even_seed_", "plus_last_even_fewer_tokens_seed_"):
+        if (ROOT / f"{candidate}{seed}" / "checkpoints").exists():
+            return candidate
+    return "plus_last_even_seed_"
+
+
+def load_seed_model(seed: int, prefix: str | None = None):
+    resolved_prefix = resolve_seed_prefix(seed, prefix)
+    ckpt = ROOT / f"{resolved_prefix}{seed}" / "checkpoints"
     itos = pickle.load(open(ckpt / "itos.pkl", "rb"))
     val = pickle.load(open(ckpt / "val_sequences.pkl", "rb"))
     model = BigramLanguageModel(vocab_size=len(itos), **MODEL_CFG)
     model.load_state_dict(torch.load(ckpt / "model.pt", weights_only=True))
     model.eval()
-    return model, itos, val
+    return model, itos, val, resolved_prefix
 
 
 @torch.no_grad()
@@ -636,8 +647,8 @@ def panel_argmax(ax, xx, yy, probs, ext, res, itos):
 # figure
 # =============================================================================================
 @torch.no_grad()
-def make_grid(seed: int):
-    model, itos, val = load_seed_model(seed)
+def make_grid(seed: int, prefix: str | None = None):
+    model, itos, val, resolved_prefix = load_seed_model(seed, prefix=prefix)
     acc = rule_accuracy(model, itos, val)
     print(f"seed {seed}: vocab={len(itos)}, rule accuracy at '+' positions = {acc:.1%}")
 
@@ -690,11 +701,11 @@ def make_grid(seed: int):
                  fontsize=FS_PANEL, fontweight="bold", va="bottom", ha="left")
 
     fig.legend(handles=[Patch(facecolor=cmap(norm(i)), label=str(itos[i])) for i in range(V)],
-               loc="lower center", ncol=min(V, 11), fontsize=FS_AXIS, title="Predicted token (f)",
+               loc="lower center", ncol=min(V, 12), fontsize=FS_AXIS, title="Predicted token (f)",
                title_fontsize=FS_AXIS, frameon=True, bbox_to_anchor=(0.5, 0.42 / H))
     fig.suptitle(f"Seed {seed}", fontsize=14, fontweight="bold", y=1 - 0.12 / H)
 
-    out = ROOT / f"plus_last_even_fewer_tokens_seed_{seed}" / "plots"
+    out = ROOT / f"{resolved_prefix}{seed}" / "plots"
     out.mkdir(exist_ok=True)
     for ext_ in ("png", "pdf"):
         fig.savefig(out / f"seed_{seed}_grid.{ext_}", dpi=DPI, facecolor="white")
@@ -703,6 +714,10 @@ def make_grid(seed: int):
 
 
 if __name__ == "__main__":
-    seeds = [int(s) for s in sys.argv[1:]] or [456, 789]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--prefix", default=None, help="Seed folder prefix (auto-detected if omitted)")
+    parser.add_argument("seeds", nargs="*", type=int, help="Seed numbers (default: 456 789)")
+    args = parser.parse_args()
+    seeds = args.seeds or [456, 789]
     for s in seeds:
-        make_grid(s)
+        make_grid(s, prefix=args.prefix)
