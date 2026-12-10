@@ -10,8 +10,9 @@ toward the best corner until one is.
 
 Panels (paper figure in brackets):
   Row 1: (a) token embeddings [5c]   (b) position embeddings [5d]   (c) token+position [5e]
-  Row 2: (d) Q [6b]                  (e) K [6c]                      (f) V [6d]
-  Row 3: (g) Q/K space [7 top]       (h) entropy [10a]               (i) argmax [10b]
+  Rows 2-3, Cols 1-2 (2x2): (d) Q/K space [7 top]
+  Row 2, Col 3: (e) V [6d]
+  Row 3, Col 3: (f) argmax [10b]
 
 Usage (from the repo root):
     python scripts/seed_grid_figure.py 456 789
@@ -622,33 +623,42 @@ def make_grid(seed: int):
     print("  coincident token group:", [itos[t] for t in odd])
 
     cell = 4.3
-    fig = plt.figure(figsize=(3 * cell, 3 * cell + 1.3 + 0.45), dpi=100)
+    W = 3 * cell
+    fig = plt.figure(figsize=(W, 3 * cell + 1.3 + 0.45), dpi=100)
     H = fig.get_figheight()
-    axes = []
-    for r in range(3):
-        for c in range(3):
-            l = (c * cell + 0.75) / (3 * cell)
-            b = (1.3 + (2 - r) * cell + 0.55) / H
-            axes.append(fig.add_axes([l, b, 3.2 / (3 * cell), 3.2 / H]))
+
+    def _box(r, c, span=1):
+        sz = (span - 1) * cell + 3.2
+        l = (c * cell + 0.75) / W
+        b = (1.3 + (2 - (r + span - 1)) * cell + 0.55) / H
+        return [l, b, sz / W, sz / H]
+
+    specs = [
+        _box(0, 0),          # (a) token embeddings
+        _box(0, 1),          # (b) position embeddings
+        _box(0, 2),          # (c) token+position
+        _box(1, 0, span=2),  # (d) Q/K space (2x2)
+        _box(1, 2),          # (e) V
+        _box(2, 2),          # (f) argmax prediction
+    ]
+    axes = [fig.add_axes(rect) for rect in specs]
 
     panel_tokens(axes[0], tok, itos, odd)
     panel_positions(axes[1], pos)
     panel_tokpos(axes[2], E, itos, V, T, odd)
-    panel_qkv(axes[3], Q, W_Q, "Q", "blue", itos, V, T)
-    panel_qkv(axes[4], K, W_K, "K", "red", itos, V, T)
-    panel_qkv(axes[5], Vv, W_V, "V", "green", itos, V, T)
-    panel_qk(axes[6], Q, K, itos, V, T)
+    panel_qk(axes[3], Q, K, itos, V, T)
+    panel_qkv(axes[4], Vv, W_V, "V", "green", itos, V, T)
     res = 80
     xx, yy, probs, ext = output_landscape(model, tok, pos, W_V, res)
-    panel_entropy(axes[7], xx, yy, probs, ext, res)
-    cmap, norm = panel_argmax(axes[8], xx, yy, probs, ext, res, itos)
+    cmap, norm = panel_argmax(axes[5], xx, yy, probs, ext, res, itos)
 
-    for k, ax in enumerate(axes):
-        ax.text(-0.2, 1.1, f"({'abcdefghi'[k]})", transform=ax.transAxes,
-                fontsize=FS_PANEL, fontweight="bold", va="bottom", ha="left")
+    for k, (rect, ax) in enumerate(zip(specs, axes)):
+        l, b, w, h = rect
+        fig.text(l - 0.64 / W, b + h + 0.32 / H, f"({'abcdef'[k]})",
+                 fontsize=FS_PANEL, fontweight="bold", va="bottom", ha="left")
 
     fig.legend(handles=[Patch(facecolor=cmap(norm(i)), label=str(itos[i])) for i in range(V)],
-               loc="lower center", ncol=min(V, 11), fontsize=FS_AXIS, title="Predicted token (i)",
+               loc="lower center", ncol=min(V, 11), fontsize=FS_AXIS, title="Predicted token (f)",
                title_fontsize=FS_AXIS, frameon=True, bbox_to_anchor=(0.5, 0.42 / H))
     fig.suptitle(f"Seed {seed}", fontsize=14, fontweight="bold", y=1 - 0.12 / H)
 
