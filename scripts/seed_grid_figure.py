@@ -513,21 +513,51 @@ def panel_qkv(ax, pts, W, name, color, itos, V, T):
     draw_at(ax, labels())
 
 
-def panel_qk(ax, Q, K, itos, V, T):
-    """Paper Fig. 7 (top): all query (blue) and key (red) labels; Query/Key legend."""
-    style_scatter(ax, f"Q and K Embedding Space\n{V * T} Q (blue) and {V * T} K (red)")
-    square_limits(ax, np.vstack([Q, K]))
-    labels = lambda: (tokpos_labels(Q, itos, "blue", False, V, T)
-                      + tokpos_labels(K, itos, "red", False, V, T))
-    handles = [Patch(facecolor="blue", edgecolor="black", label="Query"),
-               Patch(facecolor="red", edgecolor="black", label="Key")]
+def panel_qk_focus(ax, Q, K, itos, V, T, focus_pos=3):
+    """Paper Fig. 7 (top), focused as in plotting/09 plot_qk_embedding_space_focused_query:
+    green background = dot product of (x, y) with the focus query +_{focus_pos}; other queries
+    light blue; keys at positions < focus_pos red, keys at positions >= focus_pos grey."""
+    t_plus = next(i for i, s in itos.items() if s == "+")
+    idx_focus = t_plus * T + focus_pos
+    focus_name = "+" + _pos_subscript(focus_pos)
+    style_scatter(ax, f"Q and K Embedding Space\nfocus on query {focus_name}; "
+                      f"keys at position ≥ {focus_pos} grey")
+    # tight, non-square limits around the data (square_limits wasted the short axis on empty space)
+    pts = np.vstack([Q, K])
+    lo, hi = pts.min(0), pts.max(0)
+    m = 0.06 * (hi - lo)
+    ax.set_xlim(lo[0] - m[0], hi[0] + m[0])
+    ax.set_ylim(lo[1] - m[1], hi[1] + m[1])
+    # green background: dot product of every (x, y) with the focus query
+    q_focus = Q[idx_focus]
+    gx, gy = np.meshgrid(np.linspace(*ax.get_xlim(), 200), np.linspace(*ax.get_ylim(), 200))
+    ax.pcolormesh(gx, gy, gx * q_focus[0] + gy * q_focus[1], cmap="Greens", shading="auto", zorder=0)
+
+    def key_color(i):
+        return "red" if (i % T < focus_pos or i == idx_focus) else "#666666"
+
+    def labels_fn():
+        out = []
+        for i in range(V * T):
+            name = str(itos[i // T]) + _pos_subscript(i % T)
+            if i == idx_focus:
+                out.append(Lbl(name, Q[i], "blue", True, fs=FS_LABEL + 4))
+            else:
+                out.append(Lbl(name, Q[i], "#A0C4E8", False))
+            out.append(Lbl(name, K[i], key_color(i), False))
+        return out
+    labels = labels_fn
+    handles = [Patch(facecolor="blue", edgecolor="black", label=f"Query {focus_name}"),
+               Patch(facecolor="#A0C4E8", edgecolor="black", label="Other queries"),
+               Patch(facecolor="red", edgecolor="black", label=f"Key (position < {focus_pos})")]
     leg = ax.legend(handles=handles, loc="upper left", fontsize=FS_LABEL + 0.5)
     ax.figure.canvas.draw()
     bb = leg.get_window_extent(ax.figure.canvas.get_renderer())
     axbb = ax.get_window_extent(ax.figure.canvas.get_renderer())
     w, h = bb.width / axbb.width, bb.height / axbb.height
     leg.remove()
-    rect = find_free_rect(ax, labels, w, h, pad=(0.01, 0.01, 0.01, 0.01))
+    # allow_expand=False: the legend must not widen the limits and hide the data
+    rect = find_free_rect(ax, labels, w, h, pad=(0.01, 0.01, 0.01, 0.01), allow_expand=False)
     ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(rect[0], rect[1]),
               fontsize=FS_LABEL + 0.5, borderaxespad=0)
     draw_at(ax, labels())
@@ -641,12 +671,14 @@ def make_grid(seed: int):
         _box(1, 2),          # (e) V
         _box(2, 2),          # (f) argmax prediction
     ]
-    axes = [fig.add_axes(rect) for rect in specs]
+    # panel (d): focused query with the green dot-product background (paper Fig. 7 bottom)
+    axes = [fig.add_axes(rect) if k != 3 else None for k, rect in enumerate(specs)]
+    ax_focus = fig.add_axes(specs[3])
 
     panel_tokens(axes[0], tok, itos, odd)
     panel_positions(axes[1], pos)
     panel_tokpos(axes[2], E, itos, V, T, odd)
-    panel_qk(axes[3], Q, K, itos, V, T)
+    panel_qk_focus(ax_focus, Q, K, itos, V, T)
     panel_qkv(axes[4], Vv, W_V, "V", "green", itos, V, T)
     res = 80
     xx, yy, probs, ext = output_landscape(model, tok, pos, W_V, res)
